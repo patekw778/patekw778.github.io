@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>bachrooms</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Courier New', monospace;
+            color: #fff;
+        }
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+        #ui-overlay {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            z-index: 10;
+            background-color: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-radius: 10px;
+            max-width: 300px;
+        }
+        #inventory {
+            margin-top: 15px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+        .item {
+            width: 40px;
+            height: 40px;
+            background-color: #333;
+            border: 2px solid #ff0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+        }
+        #message {
+            margin-top: 10px;
+            padding: 10px;
+            background-color: rgba(50, 50, 0, 0.7);
+            border-radius: 5px;
+            min-height: 30px;
+        }
+        #controls {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background-color: rgba(0, 0, 0, 0.7);
+            padding: 10px 20px;
+            border-radius: 10px;
+            text-align: center;
+        }
+        #start-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.9);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 20;
+        }
+        #start-button {
+            background-color: #ff0;
+            color: #000;
+            border: none;
+            padding: 15px 30px;
+            font-size: 20px;
+            font-family: 'Courier New', monospace;
+            cursor: pointer;
+            margin-top: 20px;
+        }
+        #title {
+            color: #ff0;
+            text-align: center;
+            text-shadow: 0 0 10px rgba(255, 255, 0, 0.7);
+            font-size: 40px;
+            margin-bottom: 20px;
+        }
+        #game-over {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            display: none;
+            background-color: rgba(0, 0, 0, 0.9);
+            padding: 30px;
+            border-radius: 15px;
+            z-index: 30;
+        }
+        #win-screen {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            display: none;
+            background-color: rgba(0, 0, 0, 0.9);
+            padding: 30px;
+            border-radius: 15px;
+            z-index: 30;
+        }
+        #restart-button {
+            background-color: #ff0;
+            color: #000;
+            border: none;
+            padding: 10px 20px;
+            font-size: 18px;
+            font-family: 'Courier New', monospace;
+            cursor: pointer;
+            margin-top: 20px;
+        }
+        #win-message {
+            font-size: 24px;
+            color: #ff0;
+            margin-bottom: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div id="ui-overlay">
+            <h2>bachrooms</h2>
+            <p>Avoid the entity and find the exit!</p>
+            <div id="inventory">
+                <div class="item">🚪</div>
+            </div>
+            <div id="message">Navigate the maze. Avoid the entity!</div>
+        </div>
+        <div id="controls">
+            WASD: Move | Mouse: Look around | SPACE: Interact
+        </div>
+        <div id="start-screen">
+            <h1 id="title">bachrooms</h1>
+            <p>Endless yellow maze with no exit in sight...</p>
+            <p>A dark entity is chasing you. Find the exit before it catches you!</p>
+            <button id="start-button">ENTER THE MAZE</button>
+        </div>
+        <div id="game-over">
+            <h2>GAME OVER</h2>
+            <p>You were caught by the entity...</p>
+            <button id="restart-button">TRY AGAIN</button>
+        </div>
+        <div id="win-screen">
+            <h2 id="win-message">YOU ESCAPED!</h2>
+            <p>Congratulations! You survived the bachrooms.</p>
+            <p>You found your way out of the endless maze.</p>
+            <button id="restart-button-win">PLAY AGAIN</button>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        // Game variables
+        let scene, camera, renderer;
+        let player, walls = [], items = [], entity;
+        let moveForward = false;
+        let moveBackward = false;
+        let moveLeft = false;
+        let moveRight = false;
+        let gameStarted = false;
+        let gameOver = false;
+        let vertigoEffect = 0;
+        let exit;
+        let playerHeight = 1.6;
+        let playerBoundingBox;
+        
+        // Initialize the game
+        function init() {
+            // Create scene
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0xffff00); // Yellow background
+            scene.fog = new THREE.Fog(0xffff00, 20, 100);
+
+            // Create camera
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.y = playerHeight;
+
+            // Create renderer
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            document.getElementById('game-container').appendChild(renderer.domElement);
+
+            // Add lighting
+            const ambientLight = new THREE.AmbientLight(0x606060);
+            scene.add(ambientLight);
+
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            directionalLight.position.set(1, 1, 0.5).normalize();
+            directionalLight.castShadow = true;
+            scene.add(directionalLight);
+
+            // Create maze floor
+            createFloor();
+            
+            // Create walls (now with collision detection)
+            createWalls();
+            
+            // Create exit (winning checkpoint)
+            createExit();
+            
+            // Create items
+            createItems();
+            
+            // Create entity
+            createEntity();
+
+            // Add event listeners
+            document.addEventListener('keydown', onKeyDown, false);
+            document.addEventListener('keyup', onKeyUp, false);
+            document.addEventListener('mousemove', onMouseMove, false);
+            document.addEventListener('click', onMouseClick, false);
+            window.addEventListener('resize', onWindowResize, false);
+            
+            // Start button
+            document.getElementById('start-button').addEventListener('click', startGame);
+            
+            // Restart buttons
+            document.getElementById('restart-button').addEventListener('click', restartGame);
+            document.getElementById('restart-button-win').addEventListener('click', restartGame);
+            
+            // Create player bounding box for collision detection
+            playerBoundingBox = new THREE.Box3();
+        }
+
+        function createFloor() {
+            const floorGeometry = new THREE.PlaneGeometry(100, 100);
+            const floorMaterial = new THREE.MeshStandardMaterial({ 
+                color: 0xffff00,
+                roughness: 0.9
+            });
+            const floor = new THREE.Mesh(floorGeometry, floorMaterial);
+            floor.rotation.x = -Math.PI / 2;
+            floor.receiveShadow = true;
+            scene.add(floor);
+        }
+
+        function createWalls() {
+            // Create a maze-like structure with walls that are passable
+            for (let i = 0; i < 40; i++) {
+                const wallGeometry = new THREE.BoxGeometry(5, 3, 1);
+                const wallMaterial = new THREE.MeshStandardMaterial({ 
+                    color: 0xaaaaaa,
+                    roughness: 0.8
+                });
+                const wall = new THREE.Mesh(wallGeometry, wallMaterial);
+                
+                // Position walls randomly
+                wall.position.x = Math.random() * 80 - 40;
+                wall.position.z = Math.random() * 80 - 40;
+                wall.position.y = 1.5;
+                
+                // Skip if too close to center or exit
+                const distanceToCenter = Math.sqrt(wall.position.x * wall.position.x + wall.position.z * wall.position.z);
+                if (distanceToCenter < 10) continue;
+                
+                wall.castShadow = true;
+                wall.receiveShadow = true;
+                scene.add(wall);
+                walls.push(wall);
+            }
+        }
+
+        function createExit() {
+            const exitGeometry = new THREE.BoxGeometry(3, 5, 1);
+            const exitMaterial = new THREE.MeshStandardMaterial({ 
+                color: 0x00ff00,
+                emissive: 0x008800
+            });
+            exit = new THREE.Mesh(exitGeometry, exitMaterial);
+            exit.position.set(30, 2.5, 30);
+            exit.castShadow = true;
+            scene.add(exit);
+        }
+
+        function createItems() {
+            // Create some items to collect
+            const itemGeometry = new THREE.SphereGeometry(0.5, 16, 16);
+            const itemMaterial = new THREE.MeshStandardMaterial({ 
+                color: 0x00ffff,
+                emissive: 0x008888
+            });
+            
+            for (let i = 0; i < 15; i++) {
+                const item = new THREE.Mesh(itemGeometry, itemMaterial);
+                item.position.set(
+                    Math.random() * 60 - 30,
+                    1,
+                    Math.random() * 60 - 30
+                );
+                item.castShadow = true;
+                item.userData = { collected: false };
+                scene.add(item);
+                items.push(item);
+            }
+        }
+
+        function createEntity() {
+            // Create the dark entity with a white smile (no eyes or nose)
+            const entityGroup = new THREE.Group();
+            
+            // Body (dark tall thing)
+            const bodyGeometry = new THREE.CylinderGeometry(0.5, 0.5, 3, 16);
+            const bodyMaterial = new THREE.MeshStandardMaterial({ 
+                color: 0x000000,
+                roughness: 0.9
+            });
+            const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
+            body.position.y = 1.5;
+            body.castShadow = true;
+            entityGroup.add(body);
+            
+            // Head
+            const headGeometry = new THREE.SphereGeometry(0.8, 16, 16);
+            const headMaterial = new THREE.MeshStandardMaterial({ 
+                color: 0x000000,
+                roughness: 0.9
+            });
+            const head = new THREE.Mesh(headGeometry, headMaterial);
+            head.position.y = 3.5;
+            head.castShadow = true;
+            entityGroup.add(head);
+            
+            // White smile (no eyes or nose)
+            const smileGeometry = new THREE.RingGeometry(0.3, 0.4, 32);
+            const smileMaterial = new THREE.MeshBasicMaterial({ 
+                color: 0xffffff,
+                side: THREE.DoubleSide
+            });
+            const smile = new THREE.Mesh(smileGeometry, smileMaterial);
+            smile.position.y = 3.3;
+            smile.rotation.x = Math.PI / 2;
+            entityGroup.add(smile);
+            
+            // Add the entity to scene at a random position
+            entityGroup.position.set(-30, 1.5, -30);
+            scene.add(entityGroup);
+            entity = entityGroup;
+        }
+
+        function startGame() {
+            document.getElementById('start-screen').style.display = 'none';
+            gameStarted = true;
+            animate();
+        }
+
+        function restartGame() {
+            document.getElementById('game-over').style.display = 'none';
+            document.getElementById('win-screen').style.display = 'none';
+            gameOver = false;
+            
+            // Reset player position
+            camera.position.set(0, playerHeight, 0);
+            
+            // Reset entity position
+            entity.position.set(-30, 1.5, -30);
+            
+            // Reset items
+            items.forEach(item => {
+                if (item.userData && !item.userData.collected) {
+                    scene.add(item);
+                }
+            });
+            
+            gameStarted = true;
+            animate();
+        }
+
+        function onKeyDown(event) {
+            if (!gameStarted || gameOver) return;
+            
+            switch (event.keyCode) {
+                case 38: // up
+                case 87: // w
+                    moveForward = true;
+                    break;
+                case 40: // down
+                case 83: // s
+                    moveBackward = true;
+                    break;
+                case 37: // left
+                case 65: // a
+                    moveLeft = true;
+                    break;
+                case 39: // right
+                case 68: // d
+                    moveRight = true;
+                    break;
+                case 32: // space
+                    interact();
+                    break;
+            }
+        }
+
+        function onKeyUp(event) {
+            if (!gameStarted || gameOver) return;
+            
+            switch (event.keyCode) {
+                case 38: // up
+                case 87: // w
+                    moveForward = false;
+                    break;
+                case 40: // down
+                case 83: // s
+                    moveBackward = false;
+                    break;
+                case 37: // left
+                case 65: // a
+                    moveLeft = false;
+                    break;
+                case 39: // right
+                case 68: // d
+                    moveRight = false;
+                    break;
+            }
+        }
+
+        function onMouseMove(event) {
+            if (!gameStarted || gameOver) return;
+            
+            if (event.movementX || event.movementY) {
+                camera.rotation.y -= event.movementX * 0.002;
+                camera.rotation.x -= event.movementY * 0.002;
+                
+                // Add vertigo effect
+                vertigoEffect = Math.sin(Date.now() * 0.001) * 0.1;
+                camera.rotation.z = vertigoEffect;
+            }
+        }
+
+        function onMouseClick() {
+            if (!gameStarted || gameOver) return;
+            interact();
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function interact() {
+            // Simple raycasting for interaction
+            const raycaster = new THREE.Raycaster();
+            raycaster.setFromCamera(new THREE.Vector2(), camera);
+            
+            const intersects = raycaster.intersectObjects(scene.children);
+            
+            if (intersects.length > 0) {
+                const object = intersects[0].object;
+                
+                // Check for exit
+                if (object === exit) {
+                    showWinScreen();
+                    return;
+                }
+                
+                // Check for items
+                if (object.userData && !object.userData.collected) {
+                    object.userData.collected = true;
+                    scene.remove(object);
+                    showMessage("You found a mysterious item...");
+                    return;
+                }
+            }
+        }
+
+        function showMessage(text) {
+            const messageElement = document.getElementById('message');
+            messageElement.textContent = text;
+            setTimeout(() => {
+                if (messageElement.textContent === text) {
+                    messageElement.textContent = "Navigate the maze. Avoid the entity!";
+                }
+            }, 3000);
+        }
+
+        function showWinScreen() {
+            gameStarted = false;
+            document.getElementById('win-screen').style.display = 'block';
+        }
+
+        function checkEntityCollision() {
+            const distance = camera.position.distanceTo(entity.position);
+            
+            // If entity is too close, game over
+            if (distance < 2) {
+                gameOver = true;
+                document.getElementById('game-over').style.display = 'block';
+                showMessage("The entity caught you...");
+            }
+        }
+
+        function updateEntity() {
+            if (!gameStarted || gameOver) return;
+            
+            // Simple AI: entity follows player
+            const direction = new THREE.Vector3();
+            direction.subVectors(camera.position, entity.position).normalize();
+            
+            // Move entity towards player
+            entity.position.add(direction.multiplyScalar(0.02));
+            
+            // Add some randomness to make it more unpredictable
+            entity.position.x += (Math.random() - 0.5) * 0.01;
+            entity.position.z += (Math.random() - 0.5) * 0.01;
+        }
+
+        function checkWallCollision() {
+            // Create player bounding box
+            const playerBox = new THREE.Box3().setFromCenterAndSize(
+                camera.position,
+                new THREE.Vector3(0.5, 2, 0.5)
+            );
+            
+            // Check collision with walls
+            for (let i = 0; i < walls.length; i++) {
+                const wall = walls[i];
+                const wallBox = new THREE.Box3().setFromObject(wall);
+                
+                if (playerBox.intersectsBox(wallBox)) {
+                    // Move player back to previous position
+                    if (moveForward) {
+                        camera.position.z += 0.1;
+                    } else if (moveBackward) {
+                        camera.position.z -= 0.1;
+                    } else if (moveLeft) {
+                        camera.position.x += 0.1;
+                    } else if (moveRight) {
+                        camera.position.x -= 0.1;
+                    }
+                    break;
+                }
+            }
+        }
+
+        function checkExitCollision() {
+            // Check if player is close to exit
+            const distance = camera.position.distanceTo(exit.position);
+            
+            if (distance < 3) {
+                showWinScreen();
+            }
+        }
+
+        function checkFall() {
+            // If player falls off the floor, game over
+            if (camera.position.y < -5) {
+                gameOver = true;
+                document.getElementById('game-over').style.display = 'block';
+                showMessage("You fell into the void...");
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            if (!gameStarted || gameOver) return;
+            
+            // Apply movement
+            const speed = 0.1;
+            if (moveForward) camera.position.z -= speed;  // W/S swapped
+            if (moveBackward) camera.position.z += speed;  // W/S swapped
+            if (moveLeft) camera.position.x -= speed;      // A/D swapped
+            if (moveRight) camera.position.x += speed;     // A/D swapped
+            
+            // Check for collisions with walls
+            checkWallCollision();
+            
+            // Add vertigo effect to camera
+            const time = Date.now() * 0.001;
+            camera.rotation.z = Math.sin(time * 0.5) * 0.05 + vertigoEffect;
+            
+            // Apply slight random movement to walls for disorientation effect
+            walls.forEach(wall => {
+                wall.rotation.x = Math.sin(time * 0.3) * 0.02;
+                wall.rotation.z = Math.cos(time * 0.2) * 0.01;
+            });
+            
+            // Update entity
+            updateEntity();
+            
+            // Check for collisions
+            checkEntityCollision();
+            checkExitCollision();
+            checkFall();
+            
+            // Render scene
+            renderer.render(scene, camera);
+        }
+
+        // Initialize the game when page loads
+        window.onload = init;
+    </script>
+</body>
+</html>
